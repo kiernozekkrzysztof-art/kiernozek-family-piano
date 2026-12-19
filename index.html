@@ -1101,7 +1101,7 @@ function wave(band){ if(WAVES[band]) return WAVES[band]; const N=24, re=new Floa
     im[k]=Math.pow(bright,k-1)/Math.pow(k,0.55)*hammer*(k===1&&band<=2?0.55:1); }
   return WAVES[band]=AC.createPeriodicWave(re,im); }
 /* Prawdziwy fortepian: próbki Salamander Grand Piano V3 (Alexander Holm, licencja CC BY 3.0).
-   Trzy siły uderzenia (cicho, średnio, mocno) + odgłos tłumika po puszczeniu klawisza. */
+   Trzy siły uderzenia (cicho, średnio, mocno). */
 const SAMP='https://cdn.jsdelivr.net/npm/@audio-samples/';
 const LAYERS=[{v:10,pkg:'piano-mp3-velocity10'},{v:4,pkg:'piano-mp3-velocity4'},{v:14,pkg:'piano-mp3-velocity14'}];
 const PIANO={4:{},10:{},14:{}}, RAW={}, REL={}; let pianoLoading=false, pianoFetched=false;
@@ -1110,8 +1110,7 @@ const SNAMES=['C','D#','F#','A'], SLIST=[]; for(let oc=0;oc<=8;oc++) SNAMES.forE
 function fetchPiano(){ if(pianoFetched) return; pianoFetched=true;
   const get=(key,url)=>fetch(url).then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(b=>{ RAW[key]=b; if(AC) decodeRaw(); }).catch(()=>{});
   const layer=L=>Promise.all(SLIST.map(([m,n])=>get(L.v+':'+m,SAMP+L.pkg+'@1.0.5/audio/'+encodeURIComponent(n+'v'+L.v+'.mp3'))));
-  layer(LAYERS[0]).then(()=>layer(LAYERS[1])).then(()=>layer(LAYERS[2])).then(()=>{
-    for(let m=21;m<=108;m++) get('r:'+m,SAMP+'piano-mp3-release@1.0.5/audio/rel'+(m-20)+'.mp3'); });
+  layer(LAYERS[0]).then(()=>layer(LAYERS[1])).then(()=>layer(LAYERS[2]));
 }
 function decodeRaw(){ for(const k of Object.keys(RAW)){ const b=RAW[k]; delete RAW[k];
     AC.decodeAudioData(b).then(buf=>{ const [v,m]=k.split(':'); if(v==='r') REL[+m]=buf; else PIANO[+v][+m]=buf; }).catch(()=>{}); } }
@@ -1127,13 +1126,14 @@ function playTone(m,dur,vel=0.7,when){ if(!AC) return; loadPiano();
   const lp=AC.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2600+Math.pow(vel,1.4)*15000; lp.Q.value=0.2;    // drobna korekta barwy wewnątrz warstwy
   const g=AC.createGain(), layerVel=lay===4?0.3:lay===10?0.6:0.9, peak=Math.min(1.5,0.55*Math.pow(vel/layerVel,0.8)+0.15);
   const pan=AC.createStereoPanner?AC.createStereoPanner():null; if(pan) pan.pan.value=Math.max(-0.45,Math.min(0.45,(m-64)/70));  // basy z lewej, wysokie z prawej, jak przy klawiaturze
-  const off=t+Math.max(dur,0.1), damp=m>=89?0:m<48?0.22:m<72?0.14:0.09;       // najwyższe struny nie mają tłumików
+  const off=t+Math.max(dur,0.1), damp=m>=89?0:m<48?0.16:m<72?0.1:0.07;       // najwyższe struny nie mają tłumików
   g.gain.setValueAtTime(peak,t); g.gain.setValueAtTime(peak,off); if(damp) g.gain.setTargetAtTime(0.0001,off,damp);
   for(const v of voices) if(v.m===m&&v.end>t){ try{ v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0.0001,t,0.04); }catch(e){} v.end=t; }
   src.connect(lp); lp.connect(g); let out=g; if(pan){ g.connect(pan); out=pan; } out.connect(master); if(reverb) out.connect(reverb);
-  const stopAt=Math.min(damp?off+damp*7:off+4, t+buf.duration/src.playbackRate.value);
+  const stopAt=Math.min(damp?off+damp*6:off+2.5, t+buf.duration/src.playbackRate.value);
   src.start(t); src.stop(stopAt+0.05);
-  if(damp&&REL[m]&&dur<6){ const r=AC.createBufferSource(), rg=AC.createGain(); r.buffer=REL[m]; rg.gain.value=0.12+vel*0.25; r.connect(rg); rg.connect(out); r.start(off); }   // ciche „puknięcie” tłumika
+  // po puszczeniu klawisza ściemniamy barwę, żeby w wybrzmieniu nie było słychać szumu nagrania
+  const lpF=lp.frequency.value; lp.frequency.setValueAtTime(lpF,off); lp.frequency.setTargetAtTime(Math.min(lpF,Math.max(900,440*Math.pow(2,(m-69)/12)*3)),off,0.05);
   const voice={o:src,g,m,end:stopAt}; voices.push(voice); src.onended=()=>{ const i=voices.indexOf(voice); if(i>=0) voices.splice(i,1); };
   if(voices.length>96){ const v=voices.shift(); try{ v.g.gain.setTargetAtTime(0.0001,AC.currentTime,0.05); v.o.stop(AC.currentTime+0.3); }catch(e){} }
 }
